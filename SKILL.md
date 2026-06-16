@@ -1,9 +1,6 @@
 ---
 name: "Headless Claude Code"
 description: "Scripts and reference guide for running Claude Code headlessly — in Docker containers, CI runners, cloud VMs, or orchestrated by another process. Covers auth, onboarding bypass, tmux orchestration, root-user workarounds, and git auth."
-metadata:
-  vellum:
-    emoji: 🖥️
 ---
 
 Running Claude Code outside a desktop terminal — in Docker containers, CI runners, cloud VMs, or orchestrated by another process — is full of undocumented friction. This skill covers how to do it reliably.
