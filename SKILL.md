@@ -5,7 +5,7 @@ description: "Scripts and reference guide for running Claude Code headlessly —
 
 Running Claude Code outside a desktop terminal — in Docker containers, CI runners, cloud VMs, or orchestrated by another process — is full of undocumented friction. This skill covers how to do it reliably.
 
-Scripts live in `/Users/sarahkate/repos/headless-claude-code/scripts/`:
+Scripts live in `scripts/` at the repo root:
 - `cc-session.sh` — launch a fully-configured CC session in tmux
 - `cc-prompt.sh` — send a prompt to a running session
 - `seed-config.py` — pre-seed `.claude.json` to bypass onboarding prompts
@@ -77,7 +77,7 @@ CC has interactive prompts on first launch that block silently in headless envir
 
 ```bash
 # From the repo
-python3 /Users/sarahkate/repos/headless-claude-code/scripts/seed-config.py /path/to/working/dir
+python3 ./scripts/seed-config.py /path/to/working/dir
 ```
 
 Or inline:
@@ -149,9 +149,9 @@ tmux capture-pane -t session_name -p -S - > /tmp/output.txt
 export CLAUDE_CODE_OAUTH_TOKEN="oat-..."
 export GITHUB_TOKEN="ghp-..."  # optional
 
-/Users/sarahkate/repos/headless-claude-code/scripts/cc-session.sh my-session /path/to/repo
-/Users/sarahkate/repos/headless-claude-code/scripts/cc-prompt.sh my-session -c "fix the auth bug"
-/Users/sarahkate/repos/headless-claude-code/scripts/cc-prompt.sh my-session -c "run tests" --wait
+./scripts/cc-session.sh my-session /path/to/repo
+./scripts/cc-prompt.sh my-session -c "fix the auth bug"
+./scripts/cc-prompt.sh my-session -c "run tests" --wait
 ```
 
 ---
