@@ -6,10 +6,17 @@
 # Always uses load-buffer/paste-buffer, never send-keys.
 # send-keys breaks on quotes, newlines, $, and shell metacharacters.
 #
+# Optional env vars:
+#   CC_WAIT_TIMEOUT   — seconds to wait in --wait mode (default: 120)
+#   CC_WAIT_INTERVAL  — polling interval in seconds (default: 2)
+#
 set -euo pipefail
 
 SESSION_NAME="${1:?Usage: cc-prompt <session> (-c 'text' | file) [--wait]}"
 shift
+
+CC_WAIT_TIMEOUT="${CC_WAIT_TIMEOUT:-120}"
+CC_WAIT_INTERVAL="${CC_WAIT_INTERVAL:-2}"
 
 WAIT=false
 PROMPT_FILE=""
@@ -61,16 +68,33 @@ tmux send-keys -t "$SESSION_NAME" Enter
 [ "$CLEANUP" = true ] && rm -f "$PROMPT_FILE"
 
 if [ "$WAIT" = true ]; then
-  echo "[cc-prompt] Prompt sent. Waiting for CC to finish..."
-  # Poll until CC is idle (back to the prompt, not running)
-  for i in $(seq 1 120); do
-    OUTPUT=$(tmux capture-pane -t "$SESSION_NAME" -p -S -5 2>/dev/null || true)
-    # CC is done when it shows the prompt indicator without a spinner
-    if echo "$OUTPUT" | grep -qE "^\s*>\s*$|What would you like|esc to interrupt" && \
-       ! echo "$OUTPUT" | grep -qE "running|thinking|…|\.\.\."; then
-      echo "[cc-prompt] Done."
+  echo "[cc-prompt] Prompt sent. Waiting for CC to finish (timeout: ${CC_WAIT_TIMEOUT}s)..."
+
+  MAX_POLLS=$(( CC_WAIT_TIMEOUT / CC_WAIT_INTERVAL ))
+  DONE=false
+
+  for i in $(seq 1 "$MAX_POLLS"); do
+    OUTPUT=$(tmux capture-pane -t "$SESSION_NAME" -p -S -10 2>/dev/null || true)
+
+    # CC is idle when it shows its prompt indicators without active work signals
+    IS_IDLE=false
+    IS_BUSY=false
+
+    echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|Human:" && IS_IDLE=true
+    echo "$OUTPUT" | grep -qE "Thinking|Running|\.\.\.|\bworking\b" && IS_BUSY=true
+
+    if [ "$IS_IDLE" = true ] && [ "$IS_BUSY" = false ]; then
+      DONE=true
       break
     fi
-    sleep 2
+
+    sleep "$CC_WAIT_INTERVAL"
   done
+
+  if [ "$DONE" = true ]; then
+    echo "[cc-prompt] Done."
+  else
+    echo "[cc-prompt] WARNING: CC did not reach idle state after ${CC_WAIT_TIMEOUT}s"
+    echo "[cc-prompt] Tip: set CC_WAIT_TIMEOUT=300 for long-running tasks"
+  fi
 fi

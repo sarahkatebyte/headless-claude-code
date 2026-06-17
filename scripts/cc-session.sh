@@ -10,13 +10,21 @@
 #
 # Required env vars:
 #   CLAUDE_CODE_OAUTH_TOKEN  — or configure apiKeyHelper in settings.json instead
-#   GITHUB_TOKEN             — optional, used for git auth if set
+#
+# Optional env vars:
+#   GITHUB_TOKEN             — wires git auth if set
+#   CC_WARN_TIMEOUT          — seconds to wait for bypass-permissions warning (default: 30)
+#   CC_READY_TIMEOUT         — seconds to wait for CC to reach prompt (default: 60)
 #
 set -euo pipefail
 
 SESSION_NAME="${1:?Usage: cc-session <name> <working-dir>}"
 WORK_DIR="${2:?Usage: cc-session <name> <working-dir>}"
 shift 2
+
+# Configurable timeouts
+CC_WARN_TIMEOUT="${CC_WARN_TIMEOUT:-30}"
+CC_READY_TIMEOUT="${CC_READY_TIMEOUT:-60}"
 
 # Collect any extra args after --
 CLAUDE_ARGS="--dangerously-skip-permissions"
@@ -76,6 +84,18 @@ if [ "$(id -u)" -eq 0 ]; then
   [ -d "$CC_HOME/.claude" ] && chown -R "$CC_USER:$CC_USER" "$CC_HOME/.claude" 2>/dev/null || true
 fi
 
+# Wire git auth — handles both SSH and HTTPS remote URLs
+if [ -n "${GITHUB_TOKEN:-}" ] && [ -d "$WORK_DIR/.git" ]; then
+  REMOTE_URL=$(git -C "$WORK_DIR" remote get-url origin 2>/dev/null || true)
+  if [ -n "$REMOTE_URL" ]; then
+    # Normalize SSH (git@github.com:org/repo.git) and HTTPS to HTTPS+token
+    REPO_PATH=$(echo "$REMOTE_URL" | sed -E 's|git@github\.com:||;s|https://([^@]+@)?github\.com/||;s|\.git$||')
+    NEW_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO_PATH}.git"
+    git -C "$WORK_DIR" remote set-url origin "$NEW_URL"
+    echo "[cc-session] Git remote set to token-authenticated HTTPS"
+  fi
+fi
+
 # Write launcher script (keeps token out of tmux scrollback)
 LAUNCHER=$(mktemp /tmp/.cc-launch-XXXXXX.sh)
 cat > "$LAUNCHER" << EOF
@@ -84,7 +104,6 @@ export HOME=$CC_HOME
 export PATH="\${PATH}"
 ${CLAUDE_CODE_OAUTH_TOKEN:+export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN"}
 ${GITHUB_TOKEN:+export GITHUB_TOKEN="$GITHUB_TOKEN"}
-${GITHUB_TOKEN:+git -C "$WORK_DIR" remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/\$(git -C "$WORK_DIR" remote get-url origin | sed 's|.*github.com[:/]||')" 2>/dev/null || true}
 cd "$WORK_DIR"
 exec claude $CLAUDE_ARGS
 EOF
@@ -104,27 +123,35 @@ else
   tmux send-keys -t "$SESSION_NAME" "$LAUNCHER" Enter
 fi
 
-echo "[cc-session] Waiting for CC to start..."
+echo "[cc-session] Waiting for bypass-permissions warning (timeout: ${CC_WARN_TIMEOUT}s)..."
 
 # Poll for bypass-permissions warning and auto-accept
-for i in $(seq 1 30); do
+ACCEPTED=false
+for i in $(seq 1 "$CC_WARN_TIMEOUT"); do
   OUTPUT=$(tmux capture-pane -t "$SESSION_NAME" -p 2>/dev/null || true)
-  if echo "$OUTPUT" | grep -q "Yes, I accept\|I accept responsibility"; then
+  if echo "$OUTPUT" | grep -qiE "Yes, I accept|I accept responsibility|bypass.*permission"; then
     sleep 0.5
     tmux send-keys -t "$SESSION_NAME" Down
     sleep 0.3
     tmux send-keys -t "$SESSION_NAME" Enter
     echo "[cc-session] Accepted bypass-permissions warning"
+    ACCEPTED=true
     break
   fi
   sleep 1
 done
 
-# Poll for ready state (CC is at the prompt)
+if [ "$ACCEPTED" = false ]; then
+  echo "[cc-session] WARNING: bypass-permissions warning not seen — may have already been accepted or CC is slow to start"
+fi
+
+echo "[cc-session] Waiting for CC prompt (timeout: ${CC_READY_TIMEOUT}s)..."
+
+# Poll for ready state — match CC-specific strings, not bare >
 READY=false
-for i in $(seq 1 30); do
+for i in $(seq 1 "$CC_READY_TIMEOUT"); do
   OUTPUT=$(tmux capture-pane -t "$SESSION_NAME" -p 2>/dev/null || true)
-  if echo "$OUTPUT" | grep -qE "bypass permissions|What would you like|>"; then
+  if echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|Human:|✓"; then
     READY=true
     break
   fi
@@ -138,5 +165,6 @@ if [ "$READY" = true ]; then
   echo "[cc-session] Attach: tmux attach -t $SESSION_NAME"
   echo "[cc-session] Send prompt: ./scripts/cc-prompt.sh $SESSION_NAME -c 'your prompt'"
 else
-  echo "[cc-session] WARNING: session may not be fully ready — check: tmux attach -t $SESSION_NAME"
+  echo "[cc-session] WARNING: CC may not be ready after ${CC_READY_TIMEOUT}s — check: tmux attach -t $SESSION_NAME"
+  echo "[cc-session] Tip: set CC_READY_TIMEOUT=120 for slow environments"
 fi
