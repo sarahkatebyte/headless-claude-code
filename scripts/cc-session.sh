@@ -24,7 +24,7 @@ shift 2
 
 # Configurable timeouts
 CC_WARN_TIMEOUT="${CC_WARN_TIMEOUT:-30}"
-CC_READY_TIMEOUT="${CC_READY_TIMEOUT:-60}"
+CC_READY_TIMEOUT="${CC_READY_TIMEOUT:-120}"
 
 # Collect any extra args after --
 CLAUDE_ARGS="--dangerously-skip-permissions"
@@ -151,7 +151,7 @@ echo "[cc-session] Waiting for CC prompt (timeout: ${CC_READY_TIMEOUT}s)..."
 READY=false
 for i in $(seq 1 "$CC_READY_TIMEOUT"); do
   OUTPUT=$(tmux capture-pane -t "$SESSION_NAME" -p 2>/dev/null || true)
-  if echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|Human:|✓"; then
+  if echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|\? for shortcuts|bypass permissions|✓"; then
     READY=true
     break
   fi

@@ -53,10 +53,10 @@ Works in both `-p` and interactive mode. No auto-refresh — when the token expi
 
 First launch in interactive mode may still show the login picker even with this set. Complete onboarding once manually, then skip it.
 
-### One-time bootstrap with `setup-token`
+### One-time bootstrap with `auth login`
 
 ```bash
-claude setup-token
+claude auth login
 # Prints a URL — open in any browser, complete OAuth. Token saved to ~/.claude/.
 ```
 
@@ -142,6 +142,17 @@ tmux capture-pane -t session_name -p -S -50
 # Full scrollback
 tmux capture-pane -t session_name -p -S - > /tmp/output.txt
 ```
+
+### Detecting idle state
+
+CC's TUI shows these strings when idle/ready for input:
+
+```bash
+OUTPUT=$(tmux capture-pane -t session_name -p -S -10)
+echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|\? for shortcuts"
+```
+
+Avoid matching `Human:` — that's the old conversational API format, not CC's terminal UI. If CC's prompt chrome changes, stale patterns silently time out instead of detecting idle. `esc to interrupt` and `? for shortcuts` are stable CC TUI indicators.
 
 ### Use the scripts for everything
 

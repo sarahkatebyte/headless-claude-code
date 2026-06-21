@@ -80,7 +80,7 @@ if [ "$WAIT" = true ]; then
     IS_IDLE=false
     IS_BUSY=false
 
-    echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|Human:" && IS_IDLE=true
+    echo "$OUTPUT" | grep -qE "What would you like|esc to interrupt|\? for shortcuts|bypass permissions" && IS_IDLE=true
     echo "$OUTPUT" | grep -qE "Thinking|Running|\.\.\.|\bworking\b" && IS_BUSY=true
 
     if [ "$IS_IDLE" = true ] && [ "$IS_BUSY" = false ]; then
